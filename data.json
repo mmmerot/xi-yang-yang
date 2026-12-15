@@ -13,12 +13,6 @@
       "isPublic": false
     },
     {
-      "id": "muns3l61gg3ow",
-      "name": "references",
-      "color": "violet",
-      "isPublic": false
-    },
-    {
       "id": "muw62k9imbpgn",
       "name": "notes on books",
       "color": "blue",
@@ -214,7 +208,7 @@
       "images": [
         "images/muuqs1bcdojbr.png"
       ],
-      "folderId": "muns3l61gg3ow",
+      "folderId": null,
       "created": 1791174046283,
       "updated": 1791174046283,
       "imgSizes": {
