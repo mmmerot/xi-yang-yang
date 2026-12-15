@@ -114,7 +114,7 @@
   .thumbs.one .thumb,.note.wide .thumbs.one .thumb{width:100%}
   .thumb.custom{width:var(--w) !important}
   .thumb img{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--line);cursor:zoom-in;background:#f3f3f3}
-  .thumb.editable{position:relative;padding-bottom:36px}
+  .thumb.editable{position:relative;padding-bottom:36px;contain:layout style;will-change:width}
   .thumb.editable img{user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
   .thumb.editable:hover img{border-color:var(--accent)}
   .pending .thumb{width:70px;padding-bottom:0}
@@ -132,6 +132,8 @@
   .image-size-reset{flex:0 0 auto;min-width:0;padding:2px 6px;border-radius:4px;font-size:10px;line-height:16px;color:#666}
   .size-tag{position:absolute;left:50%;top:calc(50% - 18px);transform:translate(-50%,-50%);z-index:6;pointer-events:none;background:rgba(0,0,0,.78);color:#fff;font-size:12px;font-weight:600;padding:4px 9px;border-radius:12px;display:none}
   .thumb.resizing .size-tag{display:block}
+  .thumb.resizing{will-change:width}
+  .thumb.resizing .grip{transition:none;transform:none}
   .thumb.resizing img{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 0 3px rgba(0,144,255,.15)}
   .thumb .x{position:absolute;top:3px;right:3px;width:18px;height:18px;padding:0;border:none;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:11px;line-height:18px;cursor:pointer;z-index:7}
   @media (hover:none){.grip{opacity:1;width:36px;height:36px}}
@@ -815,32 +817,127 @@ function fillThumbs(box, sources, onRemove, fallbacks, opts){
 function makeGrip(wrap, box, img, done){
   const g = el("div", "grip");
   g.title = "Drag left or right to resize image · double-click to reset";
-  g.tabIndex = 0; g.setAttribute("role", "slider"); g.setAttribute("aria-label", "Image width"); g.setAttribute("aria-valuemin", "10"); g.setAttribute("aria-valuemax", "100");
-  const tag = wrap.querySelector(".size-tag"), MIN = 10, MAX = 100;
-  const clamp = v => { const n = Number(v); return Math.round(Math.min(MAX, Math.max(MIN, Number.isFinite(n) ? n : 100)) * 10) / 10; };
-  const currentPct = () => { const saved = parseFloat(wrap.style.getPropertyValue("--w")); if (wrap.classList.contains("custom") && Number.isFinite(saved)) return clamp(saved); const bw = box.getBoundingClientRect().width || 1; return clamp((wrap.getBoundingClientRect().width || bw) / bw * 100); };
-  const updateControls = pct => { const c = wrap.querySelector(".image-size-controls"); if (!c) return; const r = c.querySelector('input[type="range"]'), v = c.querySelector(".image-size-value"); if (r) r.value = String(pct); if (v) v.textContent = Math.round(pct) + "%"; };
-  const apply = value => { const pct = clamp(value); wrap.classList.add("custom"); wrap.style.setProperty("--w", pct + "%"); if (tag) tag.textContent = Math.round(pct) + "%"; g.setAttribute("aria-valuenow", String(pct)); updateControls(pct); return pct; };
-  const reset = () => { wrap.classList.remove("custom"); wrap.style.removeProperty("--w"); done(null); requestAnimationFrame(() => updateControls(currentPct())); };
+  g.tabIndex = 0;
+  g.setAttribute("role", "slider");
+  g.setAttribute("aria-label", "Image width");
+  g.setAttribute("aria-valuemin", "10");
+  g.setAttribute("aria-valuemax", "100");
+
+  const tag = wrap.querySelector(".size-tag");
+  const MIN = 10, MAX = 100;
+  const clamp = v => Math.min(MAX, Math.max(MIN, Number(v) || 100));
+
+  const currentPct = () => {
+    const saved = parseFloat(wrap.style.getPropertyValue("--w"));
+    if (wrap.classList.contains("custom") && Number.isFinite(saved)) return clamp(saved);
+    const bw = box.clientWidth || 1;
+    return clamp((wrap.offsetWidth || bw) / bw * 100);
+  };
+
+  /* Fast path: update only the width while the pointer is moving.
+     Avoids querying layout, updating slider controls and rounding every frame. */
+  const paintWidth = pct => {
+    pct = clamp(pct);
+    wrap.classList.add("custom");
+    wrap.style.setProperty("--w", pct + "%");
+    if (tag) tag.textContent = Math.round(pct) + "%";
+    return pct;
+  };
+
+  const syncControls = pct => {
+    const controls = wrap.querySelector(".image-size-controls");
+    if (controls) {
+      const range = controls.querySelector('input[type="range"]');
+      const value = controls.querySelector(".image-size-value");
+      if (range) range.value = String(Math.round(pct));
+      if (value) value.textContent = Math.round(pct) + "%";
+    }
+    g.setAttribute("aria-valuenow", String(Math.round(pct)));
+  };
+
+  const reset = () => {
+    wrap.classList.remove("custom");
+    wrap.style.removeProperty("--w");
+    done(null);
+    requestAnimationFrame(() => syncControls(currentPct()));
+  };
+
   g.addEventListener("dragstart", e => e.preventDefault());
   g.addEventListener("pointerdown", e => {
-    if (e.pointerType === "mouse" && e.button !== 0) return; e.preventDefault(); e.stopPropagation();
-    const card = box.closest(".note"), wasDraggable = card ? card.draggable : false; if (card) card.draggable = false;
-    const boxW = box.getBoundingClientRect().width || 1, startPct = currentPct(), startX = e.clientX;
-    let latestX = e.clientX, pct = startPct, moved = false, raf = 0, ended = false;
-    wrap.classList.add("resizing"); beginDragCursor("ew-resize"); try { g.setPointerCapture(e.pointerId); } catch (_) {}
-    const update = () => { raf = 0; const dx = latestX - startX; if (!moved && Math.abs(dx) < 2) return; moved = true; pct = apply(startPct + dx / boxW * 100); };
-    const move = ev => { if (ev.pointerId !== e.pointerId) return; latestX = ev.clientX; if (!raf) raf = requestAnimationFrame(update); };
-    const finish = commit => { if (ended) return; ended = true; if (raf) { cancelAnimationFrame(raf); raf = 0; if (commit) update(); } window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", cancel); window.removeEventListener("keydown", key, true); wrap.classList.remove("resizing"); endDragCursor(); if (card) card.draggable = wasDraggable; if (!commit || !moved) return; wrap.dataset.justResized = "1"; setTimeout(() => delete wrap.dataset.justResized, 300); done(pct); };
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const card = box.closest(".note");
+    const wasDraggable = card ? card.draggable : false;
+    if (card) card.draggable = false;
+
+    /* Snapshot dimensions once. No repeated getBoundingClientRect while dragging. */
+    const boxW = box.clientWidth || 1;
+    const startPct = currentPct();
+    const startX = e.clientX;
+    let pct = startPct;
+    let moved = false;
+
+    wrap.classList.add("resizing");
+    beginDragCursor("ew-resize");
+    try { g.setPointerCapture(e.pointerId); } catch (_) {}
+
+    const move = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      ev.preventDefault();
+      const dx = ev.clientX - startX;
+      if (!moved && Math.abs(dx) < 1) return;
+      moved = true;
+
+      /* 1:1 pointer feel: crossing the full image container changes width by 100%. */
+      pct = paintWidth(startPct + (dx / boxW) * 100);
+    };
+
+    const finish = commit => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", key, true);
+      wrap.classList.remove("resizing");
+      endDragCursor();
+      if (card) card.draggable = wasDraggable;
+      try { if (g.hasPointerCapture(e.pointerId)) g.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (!commit || !moved) return;
+      pct = Math.round(pct * 10) / 10;
+      wrap.style.setProperty("--w", pct + "%");
+      syncControls(pct);
+      wrap.dataset.justResized = "1";
+      setTimeout(() => delete wrap.dataset.justResized, 180);
+      done(pct);
+    };
+
     const up = ev => { if (ev.pointerId === e.pointerId) finish(true); };
     const cancel = ev => { if (ev.pointerId === e.pointerId) finish(false); };
     const key = ev => { if (ev.key === "Escape") { ev.preventDefault(); finish(false); } };
-    window.addEventListener("pointermove", move, {passive:false}); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", cancel); window.addEventListener("keydown", key, true);
+
+    window.addEventListener("pointermove", move, { passive:false });
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", key, true);
   });
+
   g.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); });
   g.addEventListener("dblclick", e => { e.preventDefault(); e.stopPropagation(); reset(); });
-  g.addEventListener("keydown", e => { let d = 0; if (e.key === "ArrowRight" || e.key === "ArrowUp") d = e.shiftKey ? 10 : 2; else if (e.key === "ArrowLeft" || e.key === "ArrowDown") d = e.shiftKey ? -10 : -2; else if (e.key === "Home") { e.preventDefault(); done(apply(MIN)); return; } else if (e.key === "End") { e.preventDefault(); done(apply(MAX)); return; } else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); reset(); return; } else return; e.preventDefault(); e.stopPropagation(); done(apply(currentPct() + d)); });
-  requestAnimationFrame(() => g.setAttribute("aria-valuenow", String(currentPct())));
+  g.addEventListener("keydown", e => {
+    let d = 0;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") d = e.shiftKey ? 10 : 2;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") d = e.shiftKey ? -10 : -2;
+    else if (e.key === "Home") { e.preventDefault(); const p = paintWidth(MIN); syncControls(p); done(p); return; }
+    else if (e.key === "End") { e.preventDefault(); const p = paintWidth(MAX); syncControls(p); done(p); return; }
+    else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); reset(); return; }
+    else return;
+    e.preventDefault(); e.stopPropagation();
+    const p = Math.round(clamp(currentPct() + d) * 10) / 10;
+    paintWidth(p); syncControls(p); done(p);
+  });
+
+  requestAnimationFrame(() => syncControls(currentPct()));
   return g;
 }
 
