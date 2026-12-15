@@ -269,7 +269,7 @@
       "folderId": null,
       "created": 1791775415127,
       "updated": 1791775415127,
-      "order": 0,
+      "order": 1,
       "style": "blush",
       "span": 1,
       "color": "orange"
@@ -381,7 +381,8 @@
       "images": [],
       "folderId": null,
       "created": 1793153044466,
-      "updated": 1793153044466
+      "updated": 1793153044466,
+      "order": 0
     },
     {
       "id": "mwvjb6erzvm9t",
