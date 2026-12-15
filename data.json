@@ -29,6 +29,12 @@
       "name": "putrid",
       "color": "red",
       "isPublic": false
+    },
+    {
+      "id": "mxoisok5v8prh",
+      "name": "work journal",
+      "color": "violet",
+      "isPublic": false
     }
   ],
   "notes": [
