@@ -114,29 +114,21 @@
   .thumbs.one .thumb,.note.wide .thumbs.one .thumb{width:100%}
   .thumb.custom{width:var(--w) !important}
   .thumb img{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--line);cursor:zoom-in;background:#f3f3f3}
-  .thumb.editable{position:relative;padding-bottom:36px;contain:layout style;will-change:width}
   .thumb.editable img{user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
-  .thumb.editable:hover img{border-color:var(--accent)}
-  .pending .thumb{width:70px;padding-bottom:0}
+  .pending .thumb{width:70px}
   .pending .thumb img{height:70px;object-fit:cover}
 
-  /* Improved image resizing: larger handle + precise slider */
-  .grip{position:absolute;right:5px;bottom:41px;width:32px;height:32px;z-index:5;display:flex;align-items:flex-end;justify-content:flex-end;cursor:ew-resize;touch-action:none;outline:none;opacity:.92;border-radius:7px;background:rgba(0,0,0,.22);transition:opacity .15s,transform .15s,background .15s,box-shadow .15s}
-  .grip::before{content:"";width:13px;height:13px;margin:0 6px 6px 0;border-right:3px solid #fff;border-bottom:3px solid #fff;border-bottom-right-radius:3px;filter:drop-shadow(0 0 1px rgba(0,0,0,.8))}
-  .grip::after{content:"";position:absolute;inset:-7px}
-  .grip:hover,.grip:focus-visible,.thumb.resizing .grip{opacity:1;transform:scale(1.08);background:rgba(0,0,0,.52)}
-  .grip:focus-visible{box-shadow:0 0 0 3px rgba(0,144,255,.35)}
-  .image-size-controls{position:absolute;left:0;right:0;bottom:0;height:31px;display:flex;align-items:center;gap:6px;padding:3px 4px;border:1px solid var(--line);border-radius:6px;background:#fafafa}
-  .image-size-controls input[type="range"]{flex:1;min-width:40px;height:18px;margin:0;padding:0;cursor:ew-resize;accent-color:var(--accent)}
-  .image-size-value{min-width:35px;text-align:right;font-size:11px;line-height:1;color:#666;font-variant-numeric:tabular-nums}
-  .image-size-reset{flex:0 0 auto;min-width:0;padding:2px 6px;border-radius:4px;font-size:10px;line-height:16px;color:#666}
-  .size-tag{position:absolute;left:50%;top:calc(50% - 18px);transform:translate(-50%,-50%);z-index:6;pointer-events:none;background:rgba(0,0,0,.78);color:#fff;font-size:12px;font-weight:600;padding:4px 9px;border-radius:12px;display:none}
-  .thumb.resizing .size-tag{display:block}
-  .thumb.resizing{will-change:width}
-  .thumb.resizing .grip{transition:none;transform:none}
-  .thumb.resizing img{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 0 0 3px rgba(0,144,255,.15)}
+  /* Invisible right-edge image resizer.
+     The grab zone is deliberately wider than the visible line, so it is easy to catch
+     without adding a permanent control to the image. */
+  .edge-resizer{position:absolute;z-index:6;top:7px;right:-7px;bottom:7px;width:18px;cursor:ew-resize;touch-action:none;outline:none}
+  .edge-resizer::after{content:"";position:absolute;top:18%;bottom:18%;left:8px;width:2px;border-radius:2px;background:var(--accent);opacity:0;transform:scaleY(.72);transition:opacity .12s ease,transform .12s ease}
+  .thumb.editable:hover .edge-resizer::after,.edge-resizer:hover::after,.edge-resizer:focus-visible::after,.thumb.resizing .edge-resizer::after{opacity:.72;transform:scaleY(1)}
+  .edge-resizer:focus-visible{box-shadow:0 0 0 2px rgba(0,144,255,.25);border-radius:4px}
+  .thumb.resizing img{border-color:var(--accent);box-shadow:0 0 0 1px rgba(0,144,255,.28)}
   .thumb .x{position:absolute;top:3px;right:3px;width:18px;height:18px;padding:0;border:none;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:11px;line-height:18px;cursor:pointer;z-index:7}
-  @media (hover:none){.grip{opacity:1;width:36px;height:36px}}
+  @media (hover:none){.edge-resizer{right:-9px;width:24px}.edge-resizer::after{left:11px;opacity:.45}}
+
   /* Note reordering: drop indicator (above / below the target note, since notes stack in columns) */
   .note.drop-before{box-shadow:0 -4px 0 0 var(--accent)}
   .note.drop-after{box-shadow:0 4px 0 0 var(--accent)}
@@ -785,9 +777,15 @@ function fillThumbs(box, sources, onRemove, fallbacks, opts){
   sources.forEach((src, i) => {
     const wrap = el("div", "thumb");
     const w = opts.widths && opts.widths[i];
-    if (w != null && Number.isFinite(Number(w))) { wrap.classList.add("custom"); wrap.style.setProperty("--w", Number(w) + "%"); }
+    if (w != null && Number.isFinite(Number(w))) {
+      wrap.classList.add("custom");
+      wrap.style.setProperty("--w", Number(w) + "%");
+    }
     const img = el("img");
-    img.src = src; img.alt = ""; img.loading = "lazy"; img.draggable = false;
+    img.src = src;
+    img.alt = "";
+    img.loading = "lazy";
+    img.draggable = false;
     const fb = fallbacks && fallbacks[i];
     if (fb) img.onerror = () => { if (!img.dataset.f) { img.dataset.f = 1; img.src = fb; } };
     img.addEventListener("click", e => {
@@ -798,74 +796,53 @@ function fillThumbs(box, sources, onRemove, fallbacks, opts){
     });
     wrap.appendChild(img);
     if (onRemove) {
-      const x = el("button", "x", "✕"); x.type = "button"; x.title = "Remove image";
+      const x = el("button", "x", "✕");
+      x.type = "button";
+      x.title = "Remove image";
       x.addEventListener("click", e => { e.stopPropagation(); onRemove(i); });
       wrap.appendChild(x);
     }
     if (opts.onResize) {
       wrap.classList.add("editable");
-      wrap.appendChild(el("div", "size-tag"));
-      const saveWidth = pct => opts.onResize(i, pct);
-      wrap.appendChild(makeGrip(wrap, box, img, saveWidth));
-      wrap.appendChild(makeImageSizeControls(wrap, box, w == null ? null : Number(w), saveWidth));
+      wrap.appendChild(makeEdgeResizer(wrap, box, pct => opts.onResize(i, pct)));
     }
     box.appendChild(wrap);
   });
 }
 
 /* Image corner handle */
-function makeGrip(wrap, box, img, done){
-  const g = el("div", "grip");
-  g.title = "Drag left or right to resize image · double-click to reset";
-  g.tabIndex = 0;
-  g.setAttribute("role", "slider");
-  g.setAttribute("aria-label", "Image width");
-  g.setAttribute("aria-valuemin", "10");
-  g.setAttribute("aria-valuemax", "100");
+/* Image right-edge resizer.
+   During drag the image width is controlled in PIXELS, matching the pointer 1:1.
+   Only on release is that pixel width converted back to a percentage for imgSizes. */
+function makeEdgeResizer(wrap, box, done){
+  const edge = el("div", "edge-resizer");
+  edge.tabIndex = 0;
+  edge.title = "Drag this edge to resize · double-click to reset";
+  edge.setAttribute("role", "separator");
+  edge.setAttribute("aria-orientation", "vertical");
+  edge.setAttribute("aria-label", "Resize image width");
 
-  const tag = wrap.querySelector(".size-tag");
-  const MIN = 10, MAX = 100;
-  /* Lower sensitivity than 1:1. A 100px mouse movement changes width by about 35px
-     when the image container is 350px wide. This keeps the handle attached to the
-     pointer without making tiny mouse movements feel jumpy. */
-  const SENSITIVITY = 0.62;
-  const clamp = v => Math.min(MAX, Math.max(MIN, Number(v) || 100));
-
-  const currentPct = () => {
-    const saved = parseFloat(wrap.style.getPropertyValue("--w"));
-    if (wrap.classList.contains("custom") && Number.isFinite(saved)) return clamp(saved);
-    const bw = box.clientWidth || 1;
-    return clamp((wrap.offsetWidth || bw) / bw * 100);
-  };
-
-  const paintWidth = pct => {
-    pct = clamp(pct);
-    wrap.classList.add("custom");
-    wrap.style.setProperty("--w", pct + "%");
-    if (tag) tag.textContent = Math.round(pct) + "%";
-    return pct;
-  };
-
-  const syncControls = pct => {
-    const controls = wrap.querySelector(".image-size-controls");
-    if (controls) {
-      const range = controls.querySelector('input[type="range"]');
-      const value = controls.querySelector(".image-size-value");
-      if (range) range.value = String(Math.round(pct));
-      if (value) value.textContent = Math.round(pct) + "%";
-    }
-    g.setAttribute("aria-valuenow", String(Math.round(pct)));
-  };
+  const MIN_PCT = 10;
+  const MAX_PCT = 100;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
   const reset = () => {
+    wrap.style.removeProperty("width");
     wrap.classList.remove("custom");
     wrap.style.removeProperty("--w");
     done(null);
-    requestAnimationFrame(() => syncControls(currentPct()));
   };
 
-  g.addEventListener("dragstart", e => e.preventDefault());
-  g.addEventListener("pointerdown", e => {
+  edge.addEventListener("dragstart", e => e.preventDefault());
+  edge.addEventListener("mousedown", e => { e.stopPropagation(); e.preventDefault(); });
+  edge.addEventListener("click", e => e.stopPropagation());
+  edge.addEventListener("dblclick", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    reset();
+  });
+
+  edge.addEventListener("pointerdown", e => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -874,25 +851,22 @@ function makeGrip(wrap, box, img, done){
     const wasDraggable = card ? card.draggable : false;
     if (card) card.draggable = false;
 
-    const boxW = box.clientWidth || 1;
-    const startPct = currentPct();
+    const boxWidth = box.clientWidth || 1;
+    const startWidth = wrap.getBoundingClientRect().width;
+    const minWidth = boxWidth * MIN_PCT / 100;
+    const maxWidth = boxWidth * MAX_PCT / 100;
     const startX = e.clientX;
-    let targetPct = startPct;
-    let shownPct = startPct;
+    let finalWidth = startWidth;
     let moved = false;
-    let raf = 0;
     let ended = false;
 
+    /* Switch from percentage to an exact pixel width for the duration of the drag.
+       That makes the right edge physically follow the pointer instead of translating
+       mouse movement through percentages on every frame. */
+    wrap.style.width = startWidth + "px";
     wrap.classList.add("resizing");
     beginDragCursor("ew-resize");
-    try { g.setPointerCapture(e.pointerId); } catch (_) {}
-
-    /* One paint per browser frame keeps motion visually smooth. The width tracks the
-       latest mouse position directly, so there is no easing tail after the mouse stops. */
-    const paint = () => {
-      raf = 0;
-      shownPct = paintWidth(targetPct);
-    };
+    try { edge.setPointerCapture(e.pointerId); } catch (_) {}
 
     const move = ev => {
       if (ev.pointerId !== e.pointerId) return;
@@ -900,15 +874,13 @@ function makeGrip(wrap, box, img, done){
       const dx = ev.clientX - startX;
       if (!moved && Math.abs(dx) < 1) return;
       moved = true;
-      targetPct = clamp(startPct + (dx / boxW) * 100 * SENSITIVITY);
-      if (!raf) raf = requestAnimationFrame(paint);
+      finalWidth = clamp(startWidth + dx, minWidth, maxWidth);
+      wrap.style.width = finalWidth + "px";
     };
 
     const finish = commit => {
       if (ended) return;
       ended = true;
-      if (raf) { cancelAnimationFrame(raf); raf = 0; }
-      if (commit && moved) shownPct = paintWidth(targetPct);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
@@ -916,14 +888,21 @@ function makeGrip(wrap, box, img, done){
       wrap.classList.remove("resizing");
       endDragCursor();
       if (card) card.draggable = wasDraggable;
-      try { if (g.hasPointerCapture(e.pointerId)) g.releasePointerCapture(e.pointerId); } catch (_) {}
-      if (!commit || !moved) return;
-      shownPct = Math.round(shownPct * 10) / 10;
-      wrap.style.setProperty("--w", shownPct + "%");
-      syncControls(shownPct);
+      try { if (edge.hasPointerCapture(e.pointerId)) edge.releasePointerCapture(e.pointerId); } catch (_) {}
+
+      if (!commit || !moved) {
+        wrap.style.removeProperty("width");
+        return;
+      }
+
+      /* Convert to responsive percentage only once, after the drag finishes. */
+      const pct = Math.round(clamp(finalWidth / boxWidth * 100, MIN_PCT, MAX_PCT) * 10) / 10;
+      wrap.style.removeProperty("width");
+      wrap.classList.add("custom");
+      wrap.style.setProperty("--w", pct + "%");
       wrap.dataset.justResized = "1";
       setTimeout(() => delete wrap.dataset.justResized, 180);
-      done(shownPct);
+      done(pct);
     };
 
     const up = ev => { if (ev.pointerId === e.pointerId) finish(true); };
@@ -936,39 +915,28 @@ function makeGrip(wrap, box, img, done){
     window.addEventListener("keydown", key, true);
   });
 
-  g.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); });
-  g.addEventListener("dblclick", e => { e.preventDefault(); e.stopPropagation(); reset(); });
-  g.addEventListener("keydown", e => {
-    let d = 0;
-    if (e.key === "ArrowRight" || e.key === "ArrowUp") d = e.shiftKey ? 10 : 2;
-    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") d = e.shiftKey ? -10 : -2;
-    else if (e.key === "Home") { e.preventDefault(); const p = paintWidth(MIN); syncControls(p); done(p); return; }
-    else if (e.key === "End") { e.preventDefault(); const p = paintWidth(MAX); syncControls(p); done(p); return; }
+  /* Keyboard fallback: 2% per arrow, 10% with Shift. */
+  edge.addEventListener("keydown", e => {
+    let delta = 0;
+    if (e.key === "ArrowRight") delta = e.shiftKey ? 10 : 2;
+    else if (e.key === "ArrowLeft") delta = e.shiftKey ? -10 : -2;
+    else if (e.key === "Home") delta = -1000;
+    else if (e.key === "End") delta = 1000;
     else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); reset(); return; }
     else return;
-    e.preventDefault(); e.stopPropagation();
-    const p = Math.round(clamp(currentPct() + d) * 10) / 10;
-    paintWidth(p); syncControls(p); done(p);
+
+    e.preventDefault();
+    e.stopPropagation();
+    const boxWidth = box.clientWidth || 1;
+    const current = wrap.getBoundingClientRect().width / boxWidth * 100;
+    const pct = e.key === "Home" ? MIN_PCT : e.key === "End" ? MAX_PCT : clamp(current + delta, MIN_PCT, MAX_PCT);
+    const saved = Math.round(pct * 10) / 10;
+    wrap.classList.add("custom");
+    wrap.style.setProperty("--w", saved + "%");
+    done(saved);
   });
 
-  requestAnimationFrame(() => syncControls(currentPct()));
-  return g;
-}
-
-function makeImageSizeControls(wrap, box, savedWidth, done){
-  const controls = el("div", "image-size-controls"), range = el("input"), value = el("span", "image-size-value"), reset = el("button", "image-size-reset", "Reset");
-  range.type = "range"; range.min = "10"; range.max = "100"; range.step = "1"; range.setAttribute("aria-label", "Image width percentage"); reset.type = "button"; reset.title = "Restore automatic image width";
-  const current = () => { const saved = parseFloat(wrap.style.getPropertyValue("--w")); if (wrap.classList.contains("custom") && Number.isFinite(saved)) return Math.round(saved); const bw = box.getBoundingClientRect().width || 1; return Math.round(Math.min(100, Math.max(10, (wrap.getBoundingClientRect().width || bw) / bw * 100))); };
-  const apply = x => { const pct = Math.round(Math.min(100, Math.max(10, Number(x) || 100))); wrap.classList.add("custom"); wrap.style.setProperty("--w", pct + "%"); range.value = String(pct); value.textContent = pct + "%"; const tag = wrap.querySelector(".size-tag"); if (tag) tag.textContent = pct + "%"; return pct; };
-  let prior = null; controls.addEventListener("pointerdown", e => { e.stopPropagation(); const card = box.closest(".note"); if (card) { prior = card.draggable; card.draggable = false; } });
-  const restore = () => { const card = box.closest(".note"); if (card && prior != null) card.draggable = prior; prior = null; };
-  range.addEventListener("input", e => { e.stopPropagation(); wrap.classList.add("resizing"); apply(range.value); });
-  range.addEventListener("change", e => { e.stopPropagation(); const pct = apply(range.value); wrap.classList.remove("resizing"); done(pct); restore(); });
-  range.addEventListener("pointerup", restore); range.addEventListener("pointercancel", restore);
-  reset.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); wrap.classList.remove("custom", "resizing"); wrap.style.removeProperty("--w"); done(null); requestAnimationFrame(() => { const pct = current(); range.value = String(pct); value.textContent = pct + "%"; }); restore(); });
-  controls.append(range, value, reset);
-  requestAnimationFrame(() => { const pct = savedWidth == null || !Number.isFinite(savedWidth) ? current() : Math.round(Math.min(100, Math.max(10, savedWidth))); range.value = String(pct); value.textContent = pct + "%"; });
-  return controls;
+  return edge;
 }
 
 /* ---------- Note sizing ---------- */
