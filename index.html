@@ -825,6 +825,10 @@ function makeGrip(wrap, box, img, done){
 
   const tag = wrap.querySelector(".size-tag");
   const MIN = 10, MAX = 100;
+  /* Lower sensitivity than 1:1. A 100px mouse movement changes width by about 35px
+     when the image container is 350px wide. This keeps the handle attached to the
+     pointer without making tiny mouse movements feel jumpy. */
+  const SENSITIVITY = 0.62;
   const clamp = v => Math.min(MAX, Math.max(MIN, Number(v) || 100));
 
   const currentPct = () => {
@@ -834,8 +838,6 @@ function makeGrip(wrap, box, img, done){
     return clamp((wrap.offsetWidth || bw) / bw * 100);
   };
 
-  /* Fast path: update only the width while the pointer is moving.
-     Avoids querying layout, updating slider controls and rounding every frame. */
   const paintWidth = pct => {
     pct = clamp(pct);
     wrap.classList.add("custom");
@@ -872,16 +874,25 @@ function makeGrip(wrap, box, img, done){
     const wasDraggable = card ? card.draggable : false;
     if (card) card.draggable = false;
 
-    /* Snapshot dimensions once. No repeated getBoundingClientRect while dragging. */
     const boxW = box.clientWidth || 1;
     const startPct = currentPct();
     const startX = e.clientX;
-    let pct = startPct;
+    let targetPct = startPct;
+    let shownPct = startPct;
     let moved = false;
+    let raf = 0;
+    let ended = false;
 
     wrap.classList.add("resizing");
     beginDragCursor("ew-resize");
     try { g.setPointerCapture(e.pointerId); } catch (_) {}
+
+    /* One paint per browser frame keeps motion visually smooth. The width tracks the
+       latest mouse position directly, so there is no easing tail after the mouse stops. */
+    const paint = () => {
+      raf = 0;
+      shownPct = paintWidth(targetPct);
+    };
 
     const move = ev => {
       if (ev.pointerId !== e.pointerId) return;
@@ -889,12 +900,15 @@ function makeGrip(wrap, box, img, done){
       const dx = ev.clientX - startX;
       if (!moved && Math.abs(dx) < 1) return;
       moved = true;
-
-      /* 1:1 pointer feel: crossing the full image container changes width by 100%. */
-      pct = paintWidth(startPct + (dx / boxW) * 100);
+      targetPct = clamp(startPct + (dx / boxW) * 100 * SENSITIVITY);
+      if (!raf) raf = requestAnimationFrame(paint);
     };
 
     const finish = commit => {
+      if (ended) return;
+      ended = true;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (commit && moved) shownPct = paintWidth(targetPct);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
@@ -904,12 +918,12 @@ function makeGrip(wrap, box, img, done){
       if (card) card.draggable = wasDraggable;
       try { if (g.hasPointerCapture(e.pointerId)) g.releasePointerCapture(e.pointerId); } catch (_) {}
       if (!commit || !moved) return;
-      pct = Math.round(pct * 10) / 10;
-      wrap.style.setProperty("--w", pct + "%");
-      syncControls(pct);
+      shownPct = Math.round(shownPct * 10) / 10;
+      wrap.style.setProperty("--w", shownPct + "%");
+      syncControls(shownPct);
       wrap.dataset.justResized = "1";
       setTimeout(() => delete wrap.dataset.justResized, 180);
-      done(pct);
+      done(shownPct);
     };
 
     const up = ev => { if (ev.pointerId === e.pointerId) finish(true); };
